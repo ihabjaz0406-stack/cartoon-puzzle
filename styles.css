@@ -116,6 +116,7 @@ main { flex: 1 1 auto; min-height: 0; position: relative; }
 .preview-card {
   position: relative; border-radius: var(--r); overflow: hidden; border: 1px solid var(--line);
   box-shadow: var(--shadow); background: #0B1220;
+  width: min(100%, 36vh); margin: 0 auto;
 }
 .preview-card svg { display: block; width: 100%; aspect-ratio: 1 / 1; }
 .preview-card .pv-name {
@@ -124,11 +125,11 @@ main { flex: 1 1 auto; min-height: 0; position: relative; }
   background: linear-gradient(to top, rgba(6, 12, 22, .88), rgba(6, 12, 22, 0));
   font-size: 15px; font-weight: 800;
 }
-.diffs { display: grid; gap: 10px; }
+.diffs { display: grid; gap: 8px; }
 .diff-btn {
   display: flex; align-items: center; gap: 12px;
   border: 1px solid var(--line); background: var(--panel);
-  border-radius: 15px; padding: 13px 14px; font: inherit; color: var(--ink);
+  border-radius: 15px; padding: 10px 12px; font: inherit; color: var(--ink);
   cursor: pointer; text-align: inherit;
   transition: transform .13s ease, border-color .13s ease, background .13s ease;
 }
