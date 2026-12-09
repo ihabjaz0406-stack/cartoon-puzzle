@@ -377,20 +377,20 @@
     var room = Math.max(170, avail - hudH - trayGap);
     /* try to keep pieces finger-sized first, then settle for smaller ones;
        only if nothing fits do we cap the tray and let it scroll */
-    var best = null;
-    [[44, 150], [28, 150], [20, 130]].forEach(function (rule) {
-      if (best) return;
-      for (var tc = 4; tc <= 12; tc++) {
-        var tr = Math.ceil(N / tc);
-        var cellW = (W - pad * 2 - bd - (tc - 1) * gap) / tc;
-        if (cellW < rule[0]) continue;
-        var cellH = cellW / aspect;
-        var trayH = tr * cellH + (tr - 1) * gap + pad * 2 + bd;
-        var board = Math.min(W, room - trayH);
-        if (board < rule[1]) continue;
-        if (!best || board > best.board + 2) best = { cols: tc, cellW: cellW, cellH: cellH, board: board };
-      }
-    });
+    /* score every tray shape: a big board matters most, then finger-sized
+       pieces, so 49 pieces get a wide flat tray instead of seven tall rows */
+    var best = null, bestScore = -1;
+    for (var tc = 4; tc <= 12; tc++) {
+      var tr = Math.ceil(N / tc);
+      var cellW = (W - pad * 2 - bd - (tc - 1) * gap) / tc;
+      if (cellW < 26) continue;
+      var cellH = cellW / aspect;
+      var trayH = tr * cellH + (tr - 1) * gap + pad * 2 + bd;
+      var board = Math.min(W, room - trayH);
+      if (board < 140) continue;
+      var score = board + 3 * Math.min(cellW, 40);
+      if (score > bestScore) { bestScore = score; best = { cols: tc, cellW: cellW, cellH: cellH, board: board }; }
+    }
     if (!best) {
       /* very short screen: keep the tray inside its own box and let it scroll */
       var tc2 = 10, tr2 = Math.ceil(N / tc2);
