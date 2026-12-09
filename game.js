@@ -19,7 +19,7 @@
       back: 'رجوع', win: 'مبروك!', winSub: 'خلّصت الصورة كاملة', next: 'الصورة اللي بعدها',
       again: 'أعيد الصورة', all: 'كل الصور', best: 'أفضل وقت', done: 'خلصت',
       tip: 'اسحب القطعة لمكانها، أو دوس عليها وبعدين دوس على مكانها في الشبكة',
-      sound: 'الصوت', start: 'ابدأ'
+      sound: 'الصوت', start: 'ابدأ', breakApart: 'فك البازل', breakHint: 'رجّع كل القطع تاني'
     },
     en: {
       name: 'Puzzle', sub: 'Fit the pieces together', pickPic: 'Pick a picture', pickDiff: 'Pick a difficulty',
@@ -28,7 +28,7 @@
       back: 'Back', win: 'You did it!', winSub: 'Picture complete', next: 'Next picture',
       again: 'Play again', all: 'All pictures', best: 'Best time', done: 'Done',
       tip: 'Drag a piece into place, or tap it and then tap its spot on the grid',
-      sound: 'Sound', start: 'Start'
+      sound: 'Sound', start: 'Start', breakApart: 'Break apart', breakHint: 'Send every piece back to the tray'
     }
   };
 
@@ -101,58 +101,90 @@
     return out;
   }
 
-  /* one edge from p0 to p1; s = +1 knob toward the +normal side, -1 the other, 0 straight */
-  function edge(p0, p1, s, jitter, pts, unit) {
+  /* one edge from p0 to p1, returned as segments so both pieces that share it
+     can walk exactly the same curve (one forward, one backward) */
+  function edgeSegs(p0, p1, s, jitter, unit) {
     var L = Math.hypot(p1.x - p0.x, p1.y - p0.y);
     var ex = (p1.x - p0.x) / L, ey = (p1.y - p0.y) / L;
     var nx = -ey, ny = ex;
     function M(x, y) { return { x: p0.x + ex * x + nx * (-s * y), y: p0.y + ey * x + ny * (-s * y) }; }
-    function put(p) { pts.push(p); return ' L' + p.x.toFixed(2) + ' ' + p.y.toFixed(2); }
-    if (!s) return put(M(L, 0));
-    var u = unit || L;
-    var tc = (0.5 + jitter.shift * 0.035) * L;
-    var r = (0.122 + jitter.depth * 0.010) * u;
-    var d = 0.86 * r;
-    var h = Math.sqrt(r * r - d * d);
-    var a1 = Math.atan2(d, -h), a2 = Math.atan2(d, h);
-    while (a2 < a1) a2 += Math.PI * 2;
-    var out = put(M(tc - h, 0));
-    arcCubics(tc, -d, r, a1, a2).forEach(function (seg) {
-      var A = M(seg[0].x, seg[0].y), B = M(seg[1].x, seg[1].y), C = M(seg[2].x, seg[2].y);
-      pts.push(A); pts.push(B); pts.push(C);
-      out += ' C' + A.x.toFixed(2) + ' ' + A.y.toFixed(2) + ' ' + B.x.toFixed(2) + ' ' +
-        B.y.toFixed(2) + ' ' + C.x.toFixed(2) + ' ' + C.y.toFixed(2);
-    });
-    out += put(M(tc + h, 0));
-    out += put(M(L, 0));
+    var segs = [];
+    function line(p) { segs.push({ t: 'L', to: p }); }
+    if (!s) { line(p1); }
+    else {
+      var u = unit || L;
+      var tc = (0.5 + jitter.shift * 0.035) * L;
+      var r = (0.122 + jitter.depth * 0.010) * u;
+      var d = 0.86 * r;
+      var h = Math.sqrt(r * r - d * d);
+      var a1 = Math.atan2(d, -h), a2 = Math.atan2(d, h);
+      while (a2 < a1) a2 += Math.PI * 2;
+      line(M(tc - h, 0));
+      arcCubics(tc, -d, r, a1, a2).forEach(function (seg) {
+        segs.push({ t: 'C', c1: M(seg[0].x, seg[0].y), c2: M(seg[1].x, seg[1].y), to: M(seg[2].x, seg[2].y) });
+      });
+      line(M(tc + h, 0));
+      line(p1);
+    }
+    var cur = p0;
+    segs.forEach(function (g) { g.from = cur; cur = g.to; });
+    return segs;
+  }
+
+  function fmtPt(p) { return p.x.toFixed(2) + ' ' + p.y.toFixed(2); }
+  function segsPath(segs, reverse) {
+    var out = '', i, g;
+    if (!reverse) {
+      for (i = 0; i < segs.length; i++) {
+        g = segs[i];
+        out += (g.t === 'L') ? ' L' + fmtPt(g.to) : ' C' + fmtPt(g.c1) + ' ' + fmtPt(g.c2) + ' ' + fmtPt(g.to);
+      }
+    } else {
+      for (i = segs.length - 1; i >= 0; i--) {
+        g = segs[i];
+        out += (g.t === 'L') ? ' L' + fmtPt(g.from) : ' C' + fmtPt(g.c2) + ' ' + fmtPt(g.c1) + ' ' + fmtPt(g.from);
+      }
+    }
     return out;
   }
 
   function buildPieces(cols, rows, seed) {
     var cw = BOX / cols, ch = BOX / rows, unit = Math.min(cw, ch), rand = rng(seed);
-    var v = [], h = [], r, c;
-    for (r = 0; r < rows; r++) { v.push([]); h.push([]); for (c = 0; c < cols; c++) { v[r].push(0); h[r].push(0); } }
-    for (r = 0; r < rows; r++) for (c = 0; c < cols - 1; c++) v[r][c] = rand() < 0.5 ? 1 : -1;
-    for (r = 0; r < rows - 1; r++) for (c = 0; c < cols; c++) h[r][c] = rand() < 0.5 ? 1 : -1;
     var jit = function () { return { shift: rand() * 2 - 1, depth: rand() * 2 - 1 }; };
-    var vj = [], hj = [];
-    for (r = 0; r < rows; r++) { vj.push([]); for (c = 0; c < cols - 1; c++) vj[r].push(jit()); }
-    for (r = 0; r < rows - 1; r++) { hj.push([]); for (c = 0; c < cols; c++) hj[r].push(jit()); }
-    var flat = { shift: 0, depth: 0 };
+    var EH = [], EV = [], r, c;
+    for (r = 0; r <= rows; r++) {
+      EH.push([]); EV.push([]);
+      for (c = 0; c <= cols; c++) { EH[r].push(null); EV[r].push(null); }
+    }
+    /* horizontal edges live at EH[between-row][col], drawn left to right */
+    for (r = 1; r < rows; r++) for (c = 0; c < cols; c++) {
+      EH[r][c] = edgeSegs({ x: c * cw, y: r * ch }, { x: (c + 1) * cw, y: r * ch }, rand() < 0.5 ? 1 : -1, jit(), unit);
+    }
+    /* vertical edges live at EV[row][between-col], drawn top to bottom */
+    for (r = 0; r < rows; r++) for (c = 1; c < cols; c++) {
+      EV[r][c] = edgeSegs({ x: c * cw, y: r * ch }, { x: c * cw, y: (r + 1) * ch }, rand() < 0.5 ? 1 : -1, jit(), unit);
+    }
 
     var pieces = [];
     for (r = 0; r < rows; r++) {
       for (c = 0; c < cols; c++) {
         var x0 = c * cw, y0 = r * ch, x1 = x0 + cw, y1 = y0 + ch;
-        var pts = [];
-        var d = 'M' + x0 + ' ' + y0;
-        d += edge({ x: x0, y: y0 }, { x: x1, y: y0 }, r === 0 ? 0 : h[r - 1][c], r === 0 ? flat : hj[r - 1][c], pts, unit);
-        d += edge({ x: x1, y: y0 }, { x: x1, y: y1 }, c === cols - 1 ? 0 : -v[r][c], c === cols - 1 ? flat : vj[r][c], pts, unit);
-        d += edge({ x: x1, y: y1 }, { x: x0, y: y1 }, r === rows - 1 ? 0 : -h[r][c], r === rows - 1 ? flat : hj[r][c], pts, unit);
-        d += edge({ x: x0, y: y1 }, { x: x0, y: y0 }, c === 0 ? 0 : v[r][c - 1], c === 0 ? flat : vj[r][c - 1], pts, unit);
+        var d = 'M' + x0.toFixed(2) + ' ' + y0.toFixed(2);
+        d += (r === 0) ? (' L' + x1.toFixed(2) + ' ' + y0.toFixed(2)) : segsPath(EH[r][c], false);
+        d += (c === cols - 1) ? (' L' + x1.toFixed(2) + ' ' + y1.toFixed(2)) : segsPath(EV[r][c + 1], false);
+        d += (r === rows - 1) ? (' L' + x0.toFixed(2) + ' ' + y1.toFixed(2)) : segsPath(EH[r + 1][c], true);
+        d += (c === 0) ? (' L' + x0.toFixed(2) + ' ' + y0.toFixed(2)) : segsPath(EV[r][c], true);
         d += ' Z';
         var bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
-        pts.forEach(function (p) { if (p.x < bx0) bx0 = p.x; if (p.y < by0) by0 = p.y; if (p.x > bx1) bx1 = p.x; if (p.y > by1) by1 = p.y; });
+        function grow(p) {
+          if (p.x < bx0) bx0 = p.x; if (p.y < by0) by0 = p.y;
+          if (p.x > bx1) bx1 = p.x; if (p.y > by1) by1 = p.y;
+        }
+        grow({ x: x0, y: y0 }); grow({ x: x1, y: y1 });
+        [EH[r] && EH[r][c], EV[r] && EV[r][c + 1], EH[r + 1] && EH[r + 1][c], EV[r] && EV[r][c]].forEach(function (segs) {
+          if (!segs) return;
+          segs.forEach(function (g) { grow(g.from); grow(g.to); if (g.c1) { grow(g.c1); grow(g.c2); } });
+        });
         pieces.push({ r: r, c: c, d: d, box: { x: bx0, y: by0, w: bx1 - bx0, h: by1 - by0 }, placed: false });
       }
     }
@@ -265,6 +297,9 @@
       '<div class="hud-item"><span class="hud-k" data-k="time">' + t('time') + '</span><span class="hud-v" id="hudTime">0:00</span></div>' +
       '<div class="hud-item"><span class="hud-k" data-k="moves">' + t('moves') + '</span><span class="hud-v" id="hudMoves">0</span></div>' +
       '<div class="hud-item"><span class="hud-k" data-k="placed">' + t('placed') + '</span><span class="hud-v" id="hudPlaced">0/' + count + '</span></div>' +
+      '<button class="hud-break" id="breakBtn" type="button" title="' + t('breakHint') + '">' +
+      '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 4h6v3a2 2 0 1 0 4 0V4h6v6h-3a2 2 0 1 0 0 4h3v6h-6v-3a2 2 0 1 0-4 0v3H4v-6h3a2 2 0 1 0 0-4H4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>' +
+      '<span>' + t('breakApart') + '</span></button>' +
       '</div>' +
       '<div class="board-area"><svg class="board" id="board" viewBox="0 0 1000 1000"></svg></div>' +
       '<div class="tray" id="tray" style="--cols:4"></div>';
@@ -274,12 +309,18 @@
 
     var defs = '<defs>';
     state.pieces.forEach(function (p, i) {
-      defs += '<clipPath id="' + clipId(i) + '" clipPathUnits="userSpaceOnUse"><path d="' + p.d + '"/></clipPath>';
+      /* grow each piece a hair so neighbouring pieces overlap instead of
+         leaving a hairline seam where their anti-aliased edges meet */
+      var cx = p.box.x + p.box.w / 2, cy = p.box.y + p.box.h / 2;
+      defs += '<clipPath id="' + clipId(i) + '" clipPathUnits="userSpaceOnUse"><path d="' + p.d +
+        '" transform="translate(' + cx.toFixed(2) + ' ' + cy.toFixed(2) + ') scale(1.006) translate(' +
+        (-cx).toFixed(2) + ' ' + (-cy).toFixed(2) + ')"/></clipPath>';
     });
-    defs += '</defs>';
+    defs += '<mask id="placedMask" maskUnits="userSpaceOnUse" x="-30" y="-30" width="1060" height="1060">' +
+      '<rect x="-30" y="-30" width="1060" height="1060" fill="#000"/><g id="placedShapes"></g></mask></defs>';
     boardEl.innerHTML = defs +
       '<g id="gridLayer">' + cells + '</g>' +
-      '<g id="placedLayer"></g>';
+      '<g id="placedLayer"><g id="placedArt" mask="url(#placedMask)"><use href="#' + sceneId() + '"/></g></g>';
 
     var order = [];
     for (var i = 0; i < state.pieces.length; i++) order.push(i);
@@ -291,6 +332,7 @@
       return '<div class="tray-cell" data-i="' + i + '">' + pieceMarkup(i) + '</div>';
     }).join('');
 
+    $('breakBtn').addEventListener('click', breakApart);
     boardEl.addEventListener('click', onBoardClick);
     trayEl.addEventListener('pointerdown', onTrayDown);
     updateHud();
@@ -303,41 +345,110 @@
   }
 
   /* size the board and the tray together so every piece stays on one screen */
+  function visibleH() {
+    var vv = window.visualViewport;
+    var h = (vv && vv.height) ? vv.height : (window.innerHeight || document.documentElement.clientHeight);
+    return Math.round(h);
+  }
+
   function layout() {
     if (!boardEl || !trayEl) return;
     var main = $('s-board');
     var hud = main.querySelector('.hud');
-    var W = main.clientWidth - 24;
-    var avail = main.clientHeight - (hud ? hud.offsetHeight : 56) - 12;
+    var vh = visibleH();
+    document.documentElement.style.setProperty('--vvh', vh + 'px');
+    var mainRect = main.getBoundingClientRect();
+    var W = Math.floor(mainRect.width - 24);              /* board-screen side padding */
+    var avail = Math.floor(vh - mainRect.top - 8);        /* real room down to the visible bottom */
+    var hudH = hud ? hud.offsetHeight : 56;
     var N = state.cols * state.rows;
-    var aspect = state.rows / state.cols;      /* piece width / height */
+    var aspect = state.rows / state.cols;                 /* piece width / height */
+    var gap = 6, pad = 8, bd = 2, trayGap = 10;
+    var room = Math.max(170, avail - hudH - trayGap);
+    /* try to keep pieces finger-sized first, then settle for smaller ones;
+       only if nothing fits do we cap the tray and let it scroll */
     var best = null;
-    [4, 5, 6, 7, 8, 9, 10].forEach(function (tc) {
-      var tr = Math.ceil(N / tc);
-      var gap = 6, pad = 8;
-      var cellW = (W - pad * 2 - (tc - 1) * gap) / tc;
-      var cellH = cellW / aspect;
-      var trayH = tr * cellH + (tr - 1) * gap + pad * 2;
-      var board = Math.min(W, avail - trayH - 10);
-      if (cellW < 24 || board < 140) return;
-      if (!best || board > best.board + 2 || (board >= best.board - 2 && cellW > best.cellW)) {
-        best = { cols: tc, board: board, aspect: aspect, cellW: cellW };
+    [[44, 150], [28, 150], [20, 130]].forEach(function (rule) {
+      if (best) return;
+      for (var tc = 4; tc <= 12; tc++) {
+        var tr = Math.ceil(N / tc);
+        var cellW = (W - pad * 2 - bd - (tc - 1) * gap) / tc;
+        if (cellW < rule[0]) continue;
+        var cellH = cellW / aspect;
+        var trayH = tr * cellH + (tr - 1) * gap + pad * 2 + bd;
+        var board = Math.min(W, room - trayH);
+        if (board < rule[1]) continue;
+        if (!best || board > best.board + 2) best = { cols: tc, cellW: cellW, cellH: cellH, board: board };
       }
     });
-    if (!best) best = { cols: 6, board: Math.max(140, Math.min(W, avail * 0.5)), aspect: aspect };
+    if (!best) {
+      /* very short screen: keep the tray inside its own box and let it scroll */
+      var tc2 = 10, tr2 = Math.ceil(N / tc2);
+      var cw2 = (W - pad * 2 - bd - (tc2 - 1) * gap) / tc2;
+      var trayMax = Math.max(104, Math.round(room * 0.55));
+      best = { cols: tc2, cellW: cw2, cellH: cw2 / aspect, board: Math.max(120, room - trayMax - 8), scroll: trayMax };
+    }
     trayEl.style.setProperty('--cols', best.cols);
-    trayEl.style.setProperty('--cell-aspect', best.aspect.toFixed(4));
-    trayEl.style.maxHeight = Math.max(90, Math.round(avail * 0.62)) + 'px';
-    var size = Math.max(140, Math.floor(best.board));
+    trayEl.style.setProperty('--cell-w', best.cellW.toFixed(1) + 'px');
+    trayEl.style.setProperty('--cell-h', best.cellH.toFixed(1) + 'px');
+    trayEl.style.maxHeight = best.scroll ? best.scroll + 'px' : 'none';
+    trayEl.style.overflowY = best.scroll ? 'auto' : 'hidden';
+    var size = Math.max(120, Math.floor(best.board));
     boardEl.style.width = size + 'px';
     boardEl.style.height = size + 'px';
     measure();
+    fitGuard(room);
+  }
+
+  /* last safety pass: the board sits fully above the tray, the tray fully inside the screen */
+  function fitGuard(room) {
+    for (var k = 0; k < 6; k++) {
+      var b = boardEl.getBoundingClientRect(), tr = trayEl.getBoundingClientRect();
+      var vh = visibleH();
+      var overlap = (b.bottom + 8) - tr.top;
+      var below = tr.bottom - (vh - 2);
+      var shrink = Math.max(overlap, below, 0);
+      if (shrink <= 0.5) return;
+      var size = Math.round(b.width - shrink);
+      if (size < 120) {
+        /* the board cannot give any more: cap the tray and let it scroll inside itself */
+        var cap = Math.max(96, Math.round(room - b.height - 8));
+        trayEl.style.maxHeight = cap + 'px';
+        trayEl.style.overflowY = 'auto';
+        continue;
+      }
+      boardEl.style.width = size + 'px';
+      boardEl.style.height = size + 'px';
+      measure();
+    }
   }
 
   function updateHud() {
-    var a = $('hudMoves'), b = $('hudPlaced');
+    var a = $('hudMoves'), b = $('hudPlaced'), k = $('breakBtn');
     if (a) a.textContent = state.moves;
     if (b) b.textContent = state.placed + '/' + (state.cols * state.rows);
+    if (k) k.disabled = (state.placed === 0);
+  }
+
+  /* send every placed piece back to the tray and restart the attempt */
+  function breakApart() {
+    if (!boardEl || !trayEl || state.placed === 0) return;
+    state.pieces.forEach(function (p) { p.placed = false; });
+    state.placed = 0; state.moves = 0; state.sel = -1; state.solved = false;
+    var shapes = $('placedShapes');
+    if (shapes) shapes.innerHTML = '';
+    Array.prototype.forEach.call(boardEl.querySelectorAll('.slot'), function (s) { s.style.visibility = ''; });
+    var pl = $('placedLayer');
+    if (pl) Array.prototype.forEach.call(pl.querySelectorAll('.flash'), function (f) { f.remove(); });
+    Array.prototype.forEach.call(trayEl.querySelectorAll('.tray-cell'), function (c) {
+      c.classList.remove('used', 'hide', 'sel');
+      c.innerHTML = pieceMarkup(+c.dataset.i);
+    });
+    state.elapsed = 0;
+    startTimer();
+    updateHud();
+    tone(360, 0.08, 'triangle', 0.06);
+    requestAnimationFrame(function () { layout(); });
   }
 
   /* ----------------------------------------------------------------- timer */
@@ -404,12 +515,14 @@
     cellEl.removeEventListener('pointercancel', onDragUp);
     state.drag = null;
     var p = state.pieces[d.i];
-    var over = inBoard(ev.clientX, ev.clientY - d.lift);
-    if (!d.moved && !over) {
+    /* a tap always just selects: never treat it as a drop, even when the tray
+       sits close enough under the board that the lifted point lands on it */
+    if (!d.moved) {
       d.ghost.remove();
       selectPiece(state.sel === d.i ? -1 : d.i);
       return;
     }
+    var over = inBoard(ev.clientX, ev.clientY - d.lift);
     if (over) {
       var rc = cellAt(ev.clientX, ev.clientY - d.lift);
       if (rc && rc.r === p.r && rc.c === p.c) {
@@ -448,7 +561,7 @@
   }
 
   function onBoardClick(ev) {
-    if (state.sel < 0 || state.solved) return;
+    if (state.sel < 0 || state.solved || state.drag) return;
     var rc = cellAt(ev.clientX, ev.clientY);
     if (!rc) return;
     var i = state.sel, p = state.pieces[i];
@@ -467,22 +580,24 @@
     if (p.placed) return;
     p.placed = true;
     state.placed++;
-    var g = svgEl('g', { 'class': 'piece', 'data-i': i });
-    var inner = svgEl('g', { 'clip-path': 'url(#' + clipId(i) + ')' });
-    var use = svgEl('use'); use.setAttribute('href', '#' + sceneId());
-    inner.appendChild(use);
-    g.appendChild(inner);
-    g.appendChild(svgEl('path', { 'class': 'edge', d: p.d }));
+    /* the picture is drawn once for the whole board and clipped to the union of
+       the placed pieces, so neighbouring pieces never leave a seam */
+    var shapes = $('placedShapes');
+    if (shapes) shapes.appendChild(svgEl('path', { d: p.d, fill: '#fff', stroke: '#fff', 'stroke-width': 3, 'stroke-linejoin': 'round' }));
+    var slot = boardEl.querySelector('.slot[data-r="' + p.r + '"][data-c="' + p.c + '"]');
+    if (slot) setTimeout(function () { slot.style.visibility = 'hidden'; }, 560);
+    var flash = svgEl('path', { 'class': 'flash', d: p.d });
     if (fromEl && fromEl.classList && fromEl.classList.contains('ghost')) {
       var gr = fromEl.getBoundingClientRect();
       var dx = (gr.left - boardRect.left) / scalePx - p.box.x;
       var dy = (gr.top - boardRect.top) / scalePx - p.box.y;
-      g.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+      flash.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
     }
-    $('placedLayer').appendChild(g);
+    $('placedLayer').appendChild(flash);
     requestAnimationFrame(function () {
-      g.style.transform = 'translate(0px,0px)';
+      flash.style.transform = 'translate(0px,0px)';
     });
+    setTimeout(function () { flash.remove(); }, 560);
     var cellEl = fromEl && fromEl.classList && fromEl.classList.contains('tray-cell') ? fromEl :
       trayEl.querySelector('.tray-cell[data-i="' + i + '"]');
     if (cellEl) {
@@ -630,12 +745,10 @@
     idx.slice(0, target).forEach(function (i) {
       var p = state.pieces[i];
       p.placed = true; state.placed++;
-      var g = svgEl('g', { 'class': 'piece', 'data-i': i });
-      var inner = svgEl('g', { 'clip-path': 'url(#' + clipId(i) + ')' });
-      var use = svgEl('use'); use.setAttribute('href', '#' + sceneId());
-      inner.appendChild(use); g.appendChild(inner);
-      g.appendChild(svgEl('path', { 'class': 'edge', d: p.d }));
-      $('placedLayer').appendChild(g);
+      var shapes = $('placedShapes');
+      if (shapes) shapes.appendChild(svgEl('path', { d: p.d, fill: '#fff', stroke: '#fff', 'stroke-width': 3, 'stroke-linejoin': 'round' }));
+      var slot = boardEl.querySelector('.slot[data-r="' + p.r + '"][data-c="' + p.c + '"]');
+      if (slot) slot.style.visibility = 'hidden';
       var cellEl = trayEl.querySelector('.tray-cell[data-i="' + i + '"]');
       if (cellEl) { cellEl.classList.add('used'); cellEl.innerHTML = ''; }
     });
