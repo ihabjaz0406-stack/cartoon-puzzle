@@ -8,7 +8,7 @@
     { cols: 2, rows: 2, key: 'easy' },
     { cols: 3, rows: 3, key: 'medium' },
     { cols: 4, rows: 4, key: 'hard' },
-    { cols: 10, rows: 5, key: 'pro' }
+    { cols: 7, rows: 7, key: 'pro' }
   ];
 
   var T = {
@@ -61,18 +61,28 @@
 
   /* -------------------------------------------------------------- audio */
   var ac = null;
+  /* a context created outside a tap, or paused by the system, stays silent
+     until it is resumed, so always wake it up before scheduling a note */
+  function audioCtx() {
+    try {
+      if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+      if (ac && ac.state !== 'running' && ac.resume) ac.resume();
+      return ac;
+    } catch (e) { return null; }
+  }
   function tone(freq, dur, type, vol, delay) {
     if (!state.sound) return;
     try {
-      if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
-      var t0 = ac.currentTime + (delay || 0);
-      var o = ac.createOscillator(), g = ac.createGain();
+      var ctx = audioCtx();
+      if (!ctx) return;
+      var t0 = ctx.currentTime + (delay || 0);
+      var o = ctx.createOscillator(), g = ctx.createGain();
       o.type = type || 'sine';
       o.frequency.setValueAtTime(freq, t0);
       g.gain.setValueAtTime(0.0001, t0);
       g.gain.exponentialRampToValueAtTime(vol || 0.12, t0 + 0.012);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-      o.connect(g); g.connect(ac.destination);
+      o.connect(g); g.connect(ctx.destination);
       o.start(t0); o.stop(t0 + dur + 0.02);
     } catch (e) { /* audio unavailable */ }
   }
@@ -301,7 +311,7 @@
       '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 4h6v3a2 2 0 1 0 4 0V4h6v6h-3a2 2 0 1 0 0 4h3v6h-6v-3a2 2 0 1 0-4 0v3H4v-6h3a2 2 0 1 0 0-4H4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>' +
       '<span>' + t('breakApart') + '</span></button>' +
       '</div>' +
-      '<div class="board-area"><svg class="board" id="board" viewBox="0 0 1000 1000"></svg></div>' +
+      '<div class="board-area"><svg class="board" id="board" viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid meet"></svg></div>' +
       '<div class="tray" id="tray" style="--cols:4"></div>';
 
     boardEl = $('board');
@@ -693,12 +703,14 @@
   /* ------------------------------------------------------------------- boot */
   function boot() {
     $('artdefs').innerHTML = SCENES.map(function (s) { return '<g id="scene-' + s.id + '">' + s.svg + '</g>'; }).join('');
-    state.lang = getPref('lang', 'ar') === 'en' ? 'en' : 'ar';
+    /* first visit is always Arabic, whatever the phone language is; only an
+       explicit tap on the language button switches and sticks */
+    state.lang = getPref('lang2', 'ar') === 'en' ? 'en' : 'ar';
     state.sound = getPref('sound', true) !== false;
 
     $('langBtn').addEventListener('click', function () {
       state.lang = state.lang === 'ar' ? 'en' : 'ar';
-      setPref('lang', state.lang);
+      setPref('lang2', state.lang);
       applyChrome();
     });
     $('soundBtn').addEventListener('click', function () {
@@ -708,6 +720,7 @@
       if (state.sound) tone(660, 0.1, 'triangle', 0.09);
     });
     $('backBtn').addEventListener('click', goBack);
+    document.addEventListener('pointerdown', function () { if (state.sound) audioCtx(); }, { passive: true });
     window.addEventListener('resize', function () { if (state.screen === 'board') layout(); });
     window.addEventListener('orientationchange', function () { setTimeout(function () { if (state.screen === 'board') layout(); }, 220); });
 
