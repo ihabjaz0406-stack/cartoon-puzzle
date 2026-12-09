@@ -531,7 +531,7 @@
       '<div class="win-stats">' +
       '<div class="win-stat"><b>' + fmtTime(state.elapsed) + '</b><span>' + t('time') + '</span></div>' +
       '<div class="win-stat"><b>' + state.moves + '</b><span>' + t('moves') + '</span></div>' +
-      '<div class="win-stat"><b>' + state.cols + '×' + state.rows + '</b><span>' + t('pieces') + '</span></div>' +
+      '<div class="win-stat"><b>' + state.pieces.length + '</b><span>' + t('pieces') + '</span></div>' +
       '</div>' +
       '<div class="win-actions">' +
       '<button class="btn primary" type="button" id="winNext">' + t('next') + '</button>' +
