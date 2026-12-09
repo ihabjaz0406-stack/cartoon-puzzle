@@ -151,13 +151,6 @@ main { flex: 1 1 auto; min-height: 0; position: relative; }
 }
 .hud-k { display: block; font-size: 10.5px; color: var(--ink-dim); font-weight: 700; }
 .hud-v { display: block; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: .3px; }
-.hint-btn {
-  flex: 0 0 auto; border-radius: 13px; border: 1px solid var(--line); background: var(--panel);
-  color: var(--ink); font: inherit; font-size: 11.5px; font-weight: 700; padding: 0 10px; height: 46px;
-  cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-}
-.hint-btn svg { width: 18px; height: 18px; }
-.hint-btn.on { border-color: rgba(255, 194, 75, .7); color: var(--amber); }
 
 .board-area { flex: 1 1 auto; min-height: 0; display: grid; place-items: center; }
 .board {
@@ -169,11 +162,9 @@ main { flex: 1 1 auto; min-height: 0; position: relative; }
   touch-action: none;
 }
 .board .slot { fill: rgba(255, 255, 255, 0.035); stroke: rgba(255, 255, 255, 0.13); stroke-width: 2; stroke-dasharray: 9 9; vector-effect: non-scaling-stroke; }
-.board .slot.hot { fill: rgba(255, 194, 75, 0.14); stroke: rgba(255, 194, 75, 0.75); }
 .edge { fill: none; stroke: rgba(9, 16, 27, .5); stroke-width: 1.4; vector-effect: non-scaling-stroke; }
 
 .board .piece { transition: transform .18s cubic-bezier(.2, .9, .25, 1); }
-.board .piece.fresh .edge { stroke: var(--amber); stroke-width: 2.4; }
 .board .piece.shake { animation: shake .32s ease; }
 
 /* --------------------------------------------------------------------- tray */
@@ -194,7 +185,7 @@ main { flex: 1 1 auto; min-height: 0; position: relative; }
 .tray:empty { display: none; }
 .tray-cell {
   position: relative;
-  aspect-ratio: 1 / 1;
+  aspect-ratio: var(--cell-aspect, 1);
   border-radius: 11px;
   background: rgba(255, 255, 255, 0.05);
   display: grid; place-items: center;
@@ -278,7 +269,6 @@ main { flex: 1 1 auto; min-height: 0; position: relative; }
   50% { transform: translateX(7px); }
   75% { transform: translateX(-4px); }
 }
-@keyframes snap-in { from { filter: brightness(1.6); } to { filter: none; } }
 
 /* --------------------------------------------------------------- landscape */
 @media (orientation: landscape) and (max-height: 560px) {

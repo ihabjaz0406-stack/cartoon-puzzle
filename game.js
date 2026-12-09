@@ -4,12 +4,17 @@
 
   var NS = 'http://www.w3.org/2000/svg';
   var BOX = 1000;
-  var DIFFS = [2, 3, 4];
+  var LEVELS = [
+    { cols: 2, rows: 2, key: 'easy' },
+    { cols: 3, rows: 3, key: 'medium' },
+    { cols: 4, rows: 4, key: 'hard' },
+    { cols: 10, rows: 5, key: 'pro' }
+  ];
 
   var T = {
     ar: {
       name: 'بازل', sub: 'جمّع القطع وطلّع الصورة', pickPic: 'اختار صورة', pickDiff: 'اختار الصعوبة',
-      easy: 'سهل', medium: 'متوسط', hard: 'صعب', pieces: 'قطع', piece: 'قطعة',
+      easy: 'سهل', medium: 'متوسط', hard: 'صعب', pro: 'محترف', pieces: 'قطع', piece: 'قطعة',
       time: 'الوقت', moves: 'الحركات', placed: 'القطع', hint: 'مساعدة', hintOn: 'مساعدة',
       back: 'رجوع', win: 'مبروك!', winSub: 'خلّصت الصورة كاملة', next: 'الصورة اللي بعدها',
       again: 'أعيد الصورة', all: 'كل الصور', best: 'أفضل وقت', done: 'خلصت',
@@ -18,7 +23,7 @@
     },
     en: {
       name: 'Puzzle', sub: 'Fit the pieces together', pickPic: 'Pick a picture', pickDiff: 'Pick a difficulty',
-      easy: 'Easy', medium: 'Medium', hard: 'Hard', pieces: 'pieces', piece: 'piece',
+      easy: 'Easy', medium: 'Medium', hard: 'Hard', pro: 'Pro', pieces: 'pieces', piece: 'piece',
       time: 'Time', moves: 'Moves', placed: 'Placed', hint: 'Hint', hintOn: 'Hint on',
       back: 'Back', win: 'You did it!', winSub: 'Picture complete', next: 'Next picture',
       again: 'Play again', all: 'All pictures', best: 'Best time', done: 'Done',
@@ -28,9 +33,9 @@
   };
 
   var state = {
-    lang: 'ar', sound: true, screen: 'gallery', pic: 0, n: 3,
+    lang: 'ar', sound: true, screen: 'gallery', pic: 0, cols: 3, rows: 3,
     pieces: [], placed: 0, moves: 0, t0: 0, elapsed: 0, timer: null,
-    hint: true, sel: -1, drag: null, solved: false
+    sel: -1, drag: null, solved: false
   };
 
   var $ = function (id) { return document.getElementById(id); };
@@ -97,15 +102,16 @@
   }
 
   /* one edge from p0 to p1; s = +1 knob toward the +normal side, -1 the other, 0 straight */
-  function edge(p0, p1, s, jitter, pts) {
+  function edge(p0, p1, s, jitter, pts, unit) {
     var L = Math.hypot(p1.x - p0.x, p1.y - p0.y);
     var ex = (p1.x - p0.x) / L, ey = (p1.y - p0.y) / L;
     var nx = -ey, ny = ex;
     function M(x, y) { return { x: p0.x + ex * x + nx * (-s * y), y: p0.y + ey * x + ny * (-s * y) }; }
     function put(p) { pts.push(p); return ' L' + p.x.toFixed(2) + ' ' + p.y.toFixed(2); }
     if (!s) return put(M(L, 0));
+    var u = unit || L;
     var tc = (0.5 + jitter.shift * 0.035) * L;
-    var r = (0.122 + jitter.depth * 0.010) * L;
+    var r = (0.122 + jitter.depth * 0.010) * u;
     var d = 0.86 * r;
     var h = Math.sqrt(r * r - d * d);
     var a1 = Math.atan2(d, -h), a2 = Math.atan2(d, h);
@@ -122,31 +128,28 @@
     return out;
   }
 
-  function buildPieces(n, seed) {
-    var cell = BOX / n, rand = rng(seed);
+  function buildPieces(cols, rows, seed) {
+    var cw = BOX / cols, ch = BOX / rows, unit = Math.min(cw, ch), rand = rng(seed);
     var v = [], h = [], r, c;
-    for (r = 0; r < n; r++) { v.push([]); h.push([]); for (c = 0; c < n; c++) { v[r].push(0); h[r].push(0); } }
-    for (r = 0; r < n; r++) for (c = 0; c < n - 1; c++) v[r][c] = rand() < 0.5 ? 1 : -1;
-    for (r = 0; r < n - 1; r++) for (c = 0; c < n; c++) h[r][c] = rand() < 0.5 ? 1 : -1;
+    for (r = 0; r < rows; r++) { v.push([]); h.push([]); for (c = 0; c < cols; c++) { v[r].push(0); h[r].push(0); } }
+    for (r = 0; r < rows; r++) for (c = 0; c < cols - 1; c++) v[r][c] = rand() < 0.5 ? 1 : -1;
+    for (r = 0; r < rows - 1; r++) for (c = 0; c < cols; c++) h[r][c] = rand() < 0.5 ? 1 : -1;
     var jit = function () { return { shift: rand() * 2 - 1, depth: rand() * 2 - 1 }; };
     var vj = [], hj = [];
-    for (r = 0; r < n; r++) { vj.push([]); for (c = 0; c < n - 1; c++) vj[r].push(jit()); }
-    for (r = 0; r < n - 1; r++) { hj.push([]); for (c = 0; c < n; c++) hj[r].push(jit()); }
+    for (r = 0; r < rows; r++) { vj.push([]); for (c = 0; c < cols - 1; c++) vj[r].push(jit()); }
+    for (r = 0; r < rows - 1; r++) { hj.push([]); for (c = 0; c < cols; c++) hj[r].push(jit()); }
+    var flat = { shift: 0, depth: 0 };
 
     var pieces = [];
-    for (r = 0; r < n; r++) {
-      for (c = 0; c < n; c++) {
-        var x0 = c * cell, y0 = r * cell, x1 = x0 + cell, y1 = y0 + cell;
+    for (r = 0; r < rows; r++) {
+      for (c = 0; c < cols; c++) {
+        var x0 = c * cw, y0 = r * ch, x1 = x0 + cw, y1 = y0 + ch;
         var pts = [];
         var d = 'M' + x0 + ' ' + y0;
-        /* top: left -> right ; h[r-1][c] = +1 means bump toward +y */
-        d += edge({ x: x0, y: y0 }, { x: x1, y: y0 }, r === 0 ? 0 : h[r - 1][c], r === 0 ? { shift: 0, depth: 0 } : hj[r - 1][c], pts);
-        /* right: top -> bottom ; v[r][c] = +1 means bump toward +x ; normal of (0,1) is (-1,0) */
-        d += edge({ x: x1, y: y0 }, { x: x1, y: y1 }, c === n - 1 ? 0 : -v[r][c], c === n - 1 ? { shift: 0, depth: 0 } : vj[r][c], pts);
-        /* bottom: right -> left ; normal of (-1,0) is (0,-1) */
-        d += edge({ x: x1, y: y1 }, { x: x0, y: y1 }, r === n - 1 ? 0 : -h[r][c], r === n - 1 ? { shift: 0, depth: 0 } : hj[r][c], pts);
-        /* left: bottom -> top ; normal of (0,-1) is (1,0) */
-        d += edge({ x: x0, y: y1 }, { x: x0, y: y0 }, c === 0 ? 0 : v[r][c - 1], c === 0 ? { shift: 0, depth: 0 } : vj[r][c - 1], pts);
+        d += edge({ x: x0, y: y0 }, { x: x1, y: y0 }, r === 0 ? 0 : h[r - 1][c], r === 0 ? flat : hj[r - 1][c], pts, unit);
+        d += edge({ x: x1, y: y0 }, { x: x1, y: y1 }, c === cols - 1 ? 0 : -v[r][c], c === cols - 1 ? flat : vj[r][c], pts, unit);
+        d += edge({ x: x1, y: y1 }, { x: x0, y: y1 }, r === rows - 1 ? 0 : -h[r][c], r === rows - 1 ? flat : hj[r][c], pts, unit);
+        d += edge({ x: x0, y: y1 }, { x: x0, y: y0 }, c === 0 ? 0 : v[r][c - 1], c === 0 ? flat : vj[r][c - 1], pts, unit);
         d += ' Z';
         var bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
         pts.forEach(function (p) { if (p.x < bx0) bx0 = p.x; if (p.y < by0) by0 = p.y; if (p.x > bx1) bx1 = p.x; if (p.y > by1) by1 = p.y; });
@@ -162,12 +165,13 @@
     for (var k in attrs) if (attrs[k] !== undefined) e.setAttribute(k, attrs[k]);
     return e;
   }
+  function clipId(i) { return 'clip-' + state.cols + 'x' + state.rows + '-' + i; }
   function pieceMarkup(i) {
     var p = state.pieces[i];
     var b = p.box;
     return '<svg viewBox="' + b.x.toFixed(1) + ' ' + b.y.toFixed(1) + ' ' + b.w.toFixed(1) + ' ' + b.h.toFixed(1) +
       '" preserveAspectRatio="xMidYMid meet">' +
-      '<g clip-path="url(#clip-' + state.n + '-' + i + ')"><use href="#' + sceneId() + '"/></g>' +
+      '<g clip-path="url(#' + clipId(i) + ')"><use href="#' + sceneId() + '"/></g>' +
       '<path class="edge" d="' + p.d + '" vector-effect="non-scaling-stroke"/></svg>';
   }
   function sceneId() { return 'scene-' + SCENES[state.pic].id; }
@@ -209,15 +213,15 @@
       '<div class="pv-name">' + (state.lang === 'ar' ? s.ar : s.en) + '</div></div>' +
       '<div class="screen-title" style="margin:0 2px 2px"><span class="dot"></span>' + t('pickDiff') + '</div>' +
       '<div class="diffs">';
-    DIFFS.forEach(function (n) {
-      var best = getPref('best.' + s.id + '.' + n, null);
-      var label = n === 2 ? t('easy') : n === 3 ? t('medium') : t('hard');
+    LEVELS.forEach(function (lvl) {
+      var count = lvl.cols * lvl.rows;
+      var best = getPref('best.' + s.id + '.' + lvl.cols + 'x' + lvl.rows, null);
       var cells = '';
-      for (var k = 0; k < n * n; k++) cells += '<i></i>';
-      html += '<button class="diff-btn" type="button" data-n="' + n + '">' +
-        '<span class="grid-ico" style="grid-template-columns:repeat(' + n + ',1fr);grid-template-rows:repeat(' + n + ',1fr)">' + cells + '</span>' +
-        '<span class="d-txt"><span class="d-name">' + label + '</span>' +
-        '<span class="d-sub">' + n + '×' + n + ' · ' + (n * n) + ' ' + t('pieces') + '</span>' +
+      for (var k = 0; k < count; k++) cells += '<i></i>';
+      html += '<button class="diff-btn" type="button" data-cols="' + lvl.cols + '" data-rows="' + lvl.rows + '">' +
+        '<span class="grid-ico" style="grid-template-columns:repeat(' + lvl.cols + ',1fr);grid-template-rows:repeat(' + lvl.rows + ',1fr)">' + cells + '</span>' +
+        '<span class="d-txt"><span class="d-name">' + t(lvl.key) + '</span>' +
+        '<span class="d-sub">' + lvl.cols + '×' + lvl.rows + ' · ' + count + ' ' + t('pieces') + '</span>' +
         '<span class="d-best">' + (best ? t('best') + ' · ' + fmtTime(best.ms) : '') + '</span></span>' +
         '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
         '</button>';
@@ -226,7 +230,7 @@
     var el = $('s-diff');
     el.innerHTML = html;
     el.querySelectorAll('.diff-btn').forEach(function (b) {
-      b.addEventListener('click', function () { startGame(+b.dataset.n); });
+      b.addEventListener('click', function () { startGame(+b.dataset.cols, +b.dataset.rows); });
     });
   }
 
@@ -239,9 +243,9 @@
     return h >>> 0;
   }
 
-  function startGame(n) {
-    state.n = n;
-    state.pieces = buildPieces(n, hash(SCENES[state.pic].id + '-' + n));
+  function startGame(cols, rows) {
+    state.cols = cols; state.rows = rows;
+    state.pieces = buildPieces(cols, rows, hash(SCENES[state.pic].id + '-' + cols + 'x' + rows));
     state.placed = 0; state.moves = 0; state.solved = false; state.sel = -1;
     state.elapsed = 0;
     renderBoard();
@@ -250,20 +254,17 @@
   }
 
   function renderBoard() {
-    var n = state.n;
+    var cols = state.cols, rows = state.rows, count = cols * rows;
     var cells = '';
-    for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) {
-      cells += '<rect class="slot" x="' + (c * BOX / n) + '" y="' + (r * BOX / n) + '" width="' + (BOX / n) + '" height="' + (BOX / n) + '" data-r="' + r + '" data-c="' + c + '"/>';
+    for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) {
+      cells += '<rect class="slot" x="' + (c * BOX / cols) + '" y="' + (r * BOX / rows) + '" width="' + (BOX / cols) + '" height="' + (BOX / rows) + '" data-r="' + r + '" data-c="' + c + '"/>';
     }
     var el = $('s-board');
     el.innerHTML =
       '<div class="hud">' +
       '<div class="hud-item"><span class="hud-k" data-k="time">' + t('time') + '</span><span class="hud-v" id="hudTime">0:00</span></div>' +
       '<div class="hud-item"><span class="hud-k" data-k="moves">' + t('moves') + '</span><span class="hud-v" id="hudMoves">0</span></div>' +
-      '<div class="hud-item"><span class="hud-k" data-k="placed">' + t('placed') + '</span><span class="hud-v" id="hudPlaced">0/' + (n * n) + '</span></div>' +
-      '<button class="hint-btn' + (state.hint ? ' on' : '') + '" type="button" id="hintBtn">' +
-      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a6 6 0 0 0-3.5 10.9V17h7v-2.1A6 6 0 0 0 12 4Z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 20h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>' +
-      '<span data-k="hint">' + (state.hint ? t('hintOn') : t('hint')) + '</span></button>' +
+      '<div class="hud-item"><span class="hud-k" data-k="placed">' + t('placed') + '</span><span class="hud-v" id="hudPlaced">0/' + count + '</span></div>' +
       '</div>' +
       '<div class="board-area"><svg class="board" id="board" viewBox="0 0 1000 1000"></svg></div>' +
       '<div class="tray" id="tray" style="--cols:4"></div>';
@@ -273,11 +274,10 @@
 
     var defs = '<defs>';
     state.pieces.forEach(function (p, i) {
-      defs += '<clipPath id="clip-' + n + '-' + i + '" clipPathUnits="userSpaceOnUse"><path d="' + p.d + '"/></clipPath>';
+      defs += '<clipPath id="' + clipId(i) + '" clipPathUnits="userSpaceOnUse"><path d="' + p.d + '"/></clipPath>';
     });
     defs += '</defs>';
     boardEl.innerHTML = defs +
-      '<g id="ghostLayer" opacity="' + (state.hint ? 0.3 : 0) + '"><use href="#' + sceneId() + '"/></g>' +
       '<g id="gridLayer">' + cells + '</g>' +
       '<g id="placedLayer"></g>';
 
@@ -293,35 +293,51 @@
 
     boardEl.addEventListener('click', onBoardClick);
     trayEl.addEventListener('pointerdown', onTrayDown);
-    $('hintBtn').addEventListener('click', toggleHint);
     updateHud();
-    requestAnimationFrame(function () {
-      trayEl.style.minHeight = trayEl.getBoundingClientRect().height + 'px';
-      measure();
-    });
+    requestAnimationFrame(layout);
   }
 
   function measure() {
-    var area = boardEl.parentElement.getBoundingClientRect();
-    var size = Math.max(120, Math.floor(Math.min(area.width, area.height)));
-    boardEl.style.width = size + 'px';
-    boardEl.style.height = size + 'px';
     boardRect = boardEl.getBoundingClientRect();
     scalePx = boardRect.width / BOX;
+  }
+
+  /* size the board and the tray together so every piece stays on one screen */
+  function layout() {
+    if (!boardEl || !trayEl) return;
+    var main = $('s-board');
+    var hud = main.querySelector('.hud');
+    var W = main.clientWidth - 24;
+    var avail = main.clientHeight - (hud ? hud.offsetHeight : 56) - 12;
+    var N = state.cols * state.rows;
+    var aspect = state.rows / state.cols;      /* piece width / height */
+    var best = null;
+    [4, 5, 6, 7, 8, 9, 10].forEach(function (tc) {
+      var tr = Math.ceil(N / tc);
+      var gap = 6, pad = 8;
+      var cellW = (W - pad * 2 - (tc - 1) * gap) / tc;
+      var cellH = cellW / aspect;
+      var trayH = tr * cellH + (tr - 1) * gap + pad * 2;
+      var board = Math.min(W, avail - trayH - 10);
+      if (cellW < 24 || board < 140) return;
+      if (!best || board > best.board + 2 || (board >= best.board - 2 && cellW > best.cellW)) {
+        best = { cols: tc, board: board, aspect: aspect, cellW: cellW };
+      }
+    });
+    if (!best) best = { cols: 6, board: Math.max(140, Math.min(W, avail * 0.5)), aspect: aspect };
+    trayEl.style.setProperty('--cols', best.cols);
+    trayEl.style.setProperty('--cell-aspect', best.aspect.toFixed(4));
+    trayEl.style.maxHeight = Math.max(90, Math.round(avail * 0.62)) + 'px';
+    var size = Math.max(140, Math.floor(best.board));
+    boardEl.style.width = size + 'px';
+    boardEl.style.height = size + 'px';
+    measure();
   }
 
   function updateHud() {
     var a = $('hudMoves'), b = $('hudPlaced');
     if (a) a.textContent = state.moves;
-    if (b) b.textContent = state.placed + '/' + (state.n * state.n);
-  }
-
-  function toggleHint() {
-    state.hint = !state.hint;
-    var g = $('ghostLayer');
-    if (g) g.setAttribute('opacity', state.hint ? 0.3 : 0);
-    var btn = $('hintBtn');
-    if (btn) { btn.classList.toggle('on', state.hint); btn.querySelector('[data-k="hint"]').textContent = state.hint ? t('hintOn') : t('hint'); }
+    if (b) b.textContent = state.placed + '/' + (state.cols * state.rows);
   }
 
   /* ----------------------------------------------------------------- timer */
@@ -364,7 +380,6 @@
     cellEl.addEventListener('pointermove', onDragMove);
     cellEl.addEventListener('pointerup', onDragUp);
     cellEl.addEventListener('pointercancel', onDragUp);
-    highlightCell(p.r, p.c, true);
   }
 
   function moveGhost(x, y) {
@@ -389,7 +404,6 @@
     cellEl.removeEventListener('pointercancel', onDragUp);
     state.drag = null;
     var p = state.pieces[d.i];
-    highlightCell(p.r, p.c, false);
     var over = inBoard(ev.clientX, ev.clientY - d.lift);
     if (!d.moved && !over) {
       d.ghost.remove();
@@ -420,13 +434,9 @@
   }
   function cellAt(x, y) {
     var bx = (x - boardRect.left) / scalePx, by = (y - boardRect.top) / scalePx;
-    var c = Math.floor(bx / (BOX / state.n)), r = Math.floor(by / (BOX / state.n));
-    if (r < 0 || c < 0 || r >= state.n || c >= state.n) return null;
+    var c = Math.floor(bx / (BOX / state.cols)), r = Math.floor(by / (BOX / state.rows));
+    if (r < 0 || c < 0 || r >= state.rows || c >= state.cols) return null;
     return { r: r, c: c };
-  }
-  function highlightCell(r, c, on) {
-    var el = boardEl && boardEl.querySelector('.slot[data-r="' + r + '"][data-c="' + c + '"]');
-    if (el) el.classList.toggle('hot', !!on);
   }
 
   function selectPiece(i) {
@@ -448,8 +458,6 @@
       selectPiece(-1);
     } else {
       state.moves++; updateHud(); sndWrong();
-      highlightCell(rc.r, rc.c, true);
-      setTimeout(function () { highlightCell(rc.r, rc.c, false); }, 260);
     }
   }
 
@@ -459,8 +467,8 @@
     if (p.placed) return;
     p.placed = true;
     state.placed++;
-    var g = svgEl('g', { 'class': 'piece fresh', 'data-i': i });
-    var inner = svgEl('g', { 'clip-path': 'url(#clip-' + state.n + '-' + i + ')' });
+    var g = svgEl('g', { 'class': 'piece', 'data-i': i });
+    var inner = svgEl('g', { 'clip-path': 'url(#' + clipId(i) + ')' });
     var use = svgEl('use'); use.setAttribute('href', '#' + sceneId());
     inner.appendChild(use);
     g.appendChild(inner);
@@ -474,7 +482,6 @@
     $('placedLayer').appendChild(g);
     requestAnimationFrame(function () {
       g.style.transform = 'translate(0px,0px)';
-      setTimeout(function () { g.classList.remove('fresh'); }, 420);
     });
     var cellEl = fromEl && fromEl.classList && fromEl.classList.contains('tray-cell') ? fromEl :
       trayEl.querySelector('.tray-cell[data-i="' + i + '"]');
@@ -490,7 +497,7 @@
     state.moves++;
     updateHud();
     sndSnap();
-    if (state.placed === state.n * state.n) finish();
+    if (state.placed === state.cols * state.rows) finish();
   }
 
   /* ------------------------------------------------------------------- win */
@@ -498,7 +505,7 @@
     state.solved = true;
     stopTimer();
     var s = SCENES[state.pic];
-    var key = 'best.' + s.id + '.' + state.n;
+    var key = 'best.' + s.id + '.' + state.cols + 'x' + state.rows;
     var prev = getPref(key, null);
     if (!prev || state.elapsed < prev.ms) setPref(key, { ms: state.elapsed, moves: state.moves });
     setPref('done.' + s.id, true);
@@ -524,7 +531,7 @@
       '<div class="win-stats">' +
       '<div class="win-stat"><b>' + fmtTime(state.elapsed) + '</b><span>' + t('time') + '</span></div>' +
       '<div class="win-stat"><b>' + state.moves + '</b><span>' + t('moves') + '</span></div>' +
-      '<div class="win-stat"><b>' + state.n + '×' + state.n + '</b><span>' + t('pieces') + '</span></div>' +
+      '<div class="win-stat"><b>' + state.cols + '×' + state.rows + '</b><span>' + t('pieces') + '</span></div>' +
       '</div>' +
       '<div class="win-actions">' +
       '<button class="btn primary" type="button" id="winNext">' + t('next') + '</button>' +
@@ -535,9 +542,9 @@
     $('winNext').addEventListener('click', function () {
       el.hidden = true;
       state.pic = (state.pic + 1) % SCENES.length;
-      startGame(state.n);
+      startGame(state.cols, state.rows);
     });
-    $('winAgain').addEventListener('click', function () { el.hidden = true; startGame(state.n); });
+    $('winAgain').addEventListener('click', function () { el.hidden = true; startGame(state.cols, state.rows); });
     $('winAll').addEventListener('click', function () { el.hidden = true; renderGallery(); show('gallery'); });
   }
 
@@ -558,11 +565,8 @@
     else if (state.screen === 'diff') renderDiff();
     else if (state.screen === 'board') {
       document.querySelectorAll('[data-k]').forEach(function (n) {
-        if (n.dataset.k === 'hint') return;
         n.textContent = t(n.dataset.k);
       });
-      var hb = $('hintBtn');
-      if (hb) hb.querySelector('[data-k="hint"]').textContent = state.hint ? t('hintOn') : t('hint');
     }
   }
 
@@ -589,8 +593,8 @@
       if (state.sound) tone(660, 0.1, 'triangle', 0.09);
     });
     $('backBtn').addEventListener('click', goBack);
-    window.addEventListener('resize', function () { if (state.screen === 'board') measure(); });
-    window.addEventListener('orientationchange', function () { setTimeout(measure, 220); });
+    window.addEventListener('resize', function () { if (state.screen === 'board') layout(); });
+    window.addEventListener('orientationchange', function () { setTimeout(function () { if (state.screen === 'board') layout(); }, 220); });
 
     var q = new URLSearchParams(location.search);
     var pic = q.get('pic');
@@ -601,7 +605,9 @@
     applyChrome();
     var screen = q.get('screen');
     if (screen === 'board') {
-      startGame(parseInt(n, 10) || 3);
+      var cols = parseInt(q.get('cols'), 10) || parseInt(n, 10) || 3;
+      var rows = parseInt(q.get('rows'), 10) || parseInt(n, 10) || 3;
+      startGame(cols, rows);
       var demo = q.get('demo');
       if (demo) runDemo(demo);
     } else if (screen === 'diff') {
@@ -613,7 +619,7 @@
 
   /* deterministic states used for review screenshots */
   function runDemo(kind) {
-    var total = state.n * state.n;
+    var total = state.cols * state.rows;
     var target = kind === 'win' ? total : Math.round(total * 0.45);
     var idx = [];
     for (var i = 0; i < total; i++) idx.push(i);
@@ -625,7 +631,7 @@
       var p = state.pieces[i];
       p.placed = true; state.placed++;
       var g = svgEl('g', { 'class': 'piece', 'data-i': i });
-      var inner = svgEl('g', { 'clip-path': 'url(#clip-' + state.n + '-' + i + ')' });
+      var inner = svgEl('g', { 'clip-path': 'url(#' + clipId(i) + ')' });
       var use = svgEl('use'); use.setAttribute('href', '#' + sceneId());
       inner.appendChild(use); g.appendChild(inner);
       g.appendChild(svgEl('path', { 'class': 'edge', d: p.d }));
@@ -647,7 +653,7 @@
     liftFor: function (i) { var p = state.pieces[i]; return Math.min(58, p.box.h * scalePx * 0.42); },
     cellCenter: function (r, c) {
       var rc = boardEl.getBoundingClientRect();
-      return { x: rc.left + (c + 0.5) * rc.width / state.n, y: rc.top + (r + 0.5) * rc.height / state.n };
+      return { x: rc.left + (c + 0.5) * rc.width / state.cols, y: rc.top + (r + 0.5) * rc.height / state.rows };
     }
   };
 
